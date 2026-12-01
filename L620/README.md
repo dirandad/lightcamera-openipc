@@ -1,4 +1,6 @@
-# Steinel L620/L620 SC Camera
+# Steinel L620 / L620 SC / XLED CAM 1 SC Camera
+
+> This page covers the **Steinel L620**, the **L620 SC** and the **Steinel XLED CAM 1 SC**: they share the same platform (HI3518EV300, Xiongmai `50H20L`, RTL8188FU Wi-Fi) and the same migration procedure, which goes through the SD card without opening the camera. What is specific to the XLED CAM 1 SC (SC223A sensor, current `ipctool`) is in [section 7](#7-steinel-xled-cam-1-sc).
 
 ![Steinel L620](../ressource/steinel-l-620-cam-sc-small.jpg)
 
@@ -21,8 +23,8 @@ Dismounting Steinel cameras is quite hard, and does not seem feasible without br
 ### Steinel L620 (SC) camera is based on this hardware
 - SoC : Hisilicon HI3518EV300
 - Device ID : 50H20L
-- Sensor : SC2315E (L620 SC), SC2235P (L620)
-- Flash : NOR 16MB W25Q128JV (SSOP20 format)
+- Sensor : SC2315E (L620 SC), SC2235P (L620), SC223A (XLED CAM 1 SC)
+- Flash : NOR 16MB W25Q128JV (SSOP20 format) on the L620, XM_FM25Q128A on the XLED CAM 1 SC
 - Wifi Card : Realtek RTL8188FU
 - Light management card: see below
 
