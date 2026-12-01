@@ -1,4 +1,6 @@
-# Steinel L620/L620 SC Camera
+# Steinel L620 / L620 SC / XLED CAM 1 SC Camera
+
+> This page covers the **Steinel L620**, the **L620 SC** and the **Steinel XLED CAM 1 SC**: they share the same platform (HI3518EV300, Xiongmai `50H20L`, RTL8188FU Wi-Fi) and the same migration procedure, which goes through the SD card without opening the camera. What is specific to the XLED CAM 1 SC (SC223A sensor, current `ipctool`) is in [section 7](#7-steinel-xled-cam-1-sc).
 
 ![Steinel L620](../ressource/steinel-l-620-cam-sc-small.jpg)
 
@@ -21,8 +23,8 @@ Dismounting Steinel cameras is quite hard, and does not seem feasible without br
 ### Steinel L620 (SC) camera is based on this hardware
 - SoC : Hisilicon HI3518EV300
 - Device ID : 50H20L
-- Sensor : SC2315E (L620 SC), SC2235P (L620)
-- Flash : NOR 16MB W25Q128JV (SSOP20 format)
+- Sensor : SC2315E (L620 SC), SC2235P (L620), SC223A (XLED CAM 1 SC)
+- Flash : NOR 16MB W25Q128JV (SSOP20 format) on the L620, XM_FM25Q128A on the XLED CAM 1 SC
 - Wifi Card : Realtek RTL8188FU
 - Light management card: see below
 
@@ -1205,7 +1207,7 @@ A specific application is developed to manage the light extension card and allow
 
 ## Migration Procedure
 
-This procedure migrates a Steinel L620 or L620 SC from the original Steinel firmware to OpenIPC **without opening the camera**: everything goes through the SD card, and later upgrades go through the network.
+This procedure migrates a Steinel L620, L620 SC or [XLED CAM 1 SC](#7-steinel-xled-cam-1-sc) from the original Steinel firmware to OpenIPC **without opening the camera**: everything goes through the SD card, and later upgrades go through the network.
 
 It was tested from start to end on 2026-11-09 on a L620 (SC2235P sensor) with Steinel firmware `V4.03.R12.Nat.20230322`, OpenIPC `nightly-20261108` (installation) and `nightly-20261109` (upgrade from the network).
 
@@ -1439,3 +1441,31 @@ Notes:
 - On the light card side, if the MCU no longer answers (`Get/Status=noanswer`) and the lamp no longer lights on motion, switch the power of the lamp off for 10 s: rebooting the camera alone does not reset the MCU.
 
 > **Older versions of `autoconfig.sh` can brick the camera at the second boot.** Before November 2026, `autoconfig.sh` rewrote `bootargs` with a hardcoded layout (`3072k(kernel),10240k(rootfs)`). On cameras installed with the 2 MB kernel bundle of 2023, the kernel then looks for the rootfs at the wrong offset after the next reboot and reboots every 20 seconds (`panic=20`), issues #7 and #19. If such a camera still runs, compare `cat /proc/mtd` and `fw_printenv bootargs` before rebooting: the kernel partition size must be the same in both. Recovery of a looping camera needs the serial console: flash the full OpenIPC image from u-boot, then `run setnor16m` (issue #19).
+
+### 7. Steinel XLED CAM 1 SC
+
+The Steinel **XLED CAM 1 SC** is a sibling of the L620 SC and is migrated with the same procedure (sections 1 to 4), with four differences. Tested on 2026-12-01 on three cameras, without opening them.
+
+Hardware, from the read-only inventory ([`scripts/sd-inventory`](scripts/sd-inventory)) of the first camera:
+
+| | XLED CAM 1 SC | L620 / L620 SC |
+|---|---|---|
+| SoC, board | HI3518EV300, Xiongmai `50H20L` | same |
+| Flash | 16 MB NOR `XM_FM25Q128A` (JEDEC `a14018`), same partitions | W25Q128 |
+| Wi-Fi | RTL8188FU on USB (`0bda:f179`) | same |
+| Sensor | SmartSens **SC223A** (MIPI) | SC2235P / SC2315E |
+| Light card | UART `ttyAMA0`, 9600 baud, `CamLight` firmware, same protocol (lightcam works unchanged) | same |
+| Steinel firmware | `HI3518EV300_50H20L_16M_..._CamLight_V1.000`, kernel 4.9.37, U-Boot 2016.11 (2018) | similar |
+
+What is different:
+
+1. **Sensor.** OpenIPC ships the SC223A driver but no configuration for it: put [`sensor/sc223a/sc223a_i2c_1080p.ini`](sensor/sc223a) in `autoconfig/etc/sensors/` on the card (no driver file is needed). Without it, majestic stops with `No matches for 'sc223a' in /etc/sensors directory`.
+2. **Use the current `ipctool`.** The `ipctool` of `scripts/sd-steinel` (2023) fails on this firmware at the second boot: `Cannot disarm watchdog` (the firmware loads the module `hi3516ev200_wdt`). **Nothing is erased**: it stops before the first write and the camera stays on the Steinel firmware. Replace `ipctool` on the card with the current release from [github.com/OpenIPC/ipctool](https://github.com/OpenIPC/ipctool/releases/tag/latest) (tested: 258744 bytes, 2026-12-01).
+3. **Reboot once after the installation.** `autoconfig.sh` stores the memory settings (CMA allocator, `console=null`) for the *next* boot: just after the install the camera still runs with `mem=32M console=ttyAMA0` (check with `cat /proc/cmdline`). Run `reboot` once, then check that the command line holds `mem=64M console=null` and `mmz_allocator=cma`.
+4. **Host name and reservation.** Put the name of each camera in `autoconfig/etc/hostname` and in the `topic` of `lightcam.yml`. For a DHCP reservation use the **Wi-Fi** MAC address (`eth2` in the inventory; it stays the same under OpenIPC). The `eth0` address of the Steinel firmware (`00:12:33:...`) is a fake Ethernet interface: the camera has no Ethernet port.
+
+Two more points:
+- `xm_autorun.sh` now renames the bundle to `upgrade.hi3518ev300.running` **before** running `ipctool`, then to `.failed` if `ipctool` returns. Before this change, a bundle left in place after a reboot would have been flashed again at the next boot.
+- The U-Boot version shown in the web interface comes from the `ver` variable of the U-Boot environment, which still holds the Steinel text after the install. Set it once: `fw_setenv ver "U-Boot 2022.10-gc214189e (Nov 09 2026 - 13:23:12 +0000)"` (use the version of the U-Boot of your bundle). The real U-Boot is the one written by the bundle: its first 211189 bytes (`dd if=/dev/mtd0 bs=211189 count=1 | md5sum`) have the MD5 of `u-boot-hi3518ev300-nor.bin` (`3f95d9cd...` for the build of 2026-11-09).
+
+Results: OpenIPC 2.6.11.08, U-Boot 2022.10, 1080p image (SC223A), Wi-Fi 8188fu, lightcam with MQTT and Home Assistant discovery, and answers from the light card. The effect of the Wi-Fi activity on the PIR of the light card (see issue #20) was not checked on this model.

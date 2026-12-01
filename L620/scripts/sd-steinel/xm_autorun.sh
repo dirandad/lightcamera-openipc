@@ -113,7 +113,7 @@ sync
 #  - the backup was made at a PREVIOUS boot (so you could check it on a PC),
 #  - the backup is at least 16 MB.
 # ipctool reboots the camera at the end. If it fails, the bundle is renamed to
-# upgrade.hi3518ev300.failed so that the camera does not retry at every boot.
+# upgrade.hi3518ev300.running before it starts, then .failed if it returns.
 BUNDLE=$SD/upgrade.hi3518ev300
 if [ -f $BUNDLE ]; then
 	DSIZE=$(ls -l $DUMP 2>/dev/null | awk '{print $5}')
@@ -123,16 +123,20 @@ if [ -f $BUNDLE ]; then
 		log "upgrade skipped: backup too small ($DSIZE bytes)"
 	else
 		log "upgrade with $BUNDLE"
+		# Renamed BEFORE the upgrade: ipctool reboots the camera on success (and after
+		# some failures), so nothing after it may be needed to avoid flashing the
+		# bundle again at the next boot.
+		mv $BUNDLE $BUNDLE.running
 		rm -f $SD/DONE
 		sync
-		$SD/ipctool upgrade $BUNDLE --force > $OUT/ipctool-upgrade.txt 2>&1
+		$SD/ipctool upgrade $BUNDLE.running --force > $OUT/ipctool-upgrade.txt 2>&1
 		RC=$?
 		log "ipctool upgrade returned $RC, trying again"
 		# The first try can fail while the Steinel application holds the flash.
-		$SD/ipctool upgrade $BUNDLE --force >> $OUT/ipctool-upgrade.txt 2>&1
+		$SD/ipctool upgrade $BUNDLE.running --force >> $OUT/ipctool-upgrade.txt 2>&1
 		RC=$?
 		log "ipctool upgrade returned $RC, giving up"
-		mv $BUNDLE $BUNDLE.failed
+		mv $BUNDLE.running $BUNDLE.failed
 		date > $SD/DONE
 		sync
 	fi

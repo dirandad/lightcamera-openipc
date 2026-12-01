@@ -9,8 +9,7 @@ This project tries to install [OpenIPC](https://openipc.org/) on Light Camera. A
 
 ### Light Camera should be :
 - Steinel L600
-- [Steinel L620 (SC)](/L620/README.md)
-- Steinel XLED Cam 1
+- [Steinel L620, L620 SC and XLED CAM 1 SC](/L620/README.md): migration to OpenIPC from the SD card, without opening the camera
 - Lutec Elara
 
 These cameras are typically based on:
@@ -33,7 +32,7 @@ These cameras are typically based on:
     - [ ] manage light parameters : ON/OFF management, Light %,...
     - [ ] Manage detector parameters: sensitivity, duration,...
 
-Project will be started with a Steinel L620 SC camera.
+Project was started with a Steinel L620 SC camera. Status: the **Steinel L620, L620 SC and XLED CAM 1 SC** are migrated to OpenIPC from the SD card, without opening the camera (see [L620](/L620/README.md)). The Steinel L600 and the Lutec Elara are not done yet.
 
 ### Steps for each camera type
 
