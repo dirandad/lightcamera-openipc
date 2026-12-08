@@ -19,6 +19,7 @@ Contributors:
 #include <poll.h>
 #include <time.h>
 #include <fcntl.h>
+#include <syslog.h>
 
 #include "serial/serial.h"
 #include "gpiopmux/gpiopmux.h"
@@ -71,7 +72,7 @@ Then Start mqtt Client :
  * @brief The function will be called whenever a PUBLISH message is received.
  */
 
-#define LIGHTCAM_VERSION "2.0.1"
+#define LIGHTCAM_VERSION "2.0.2"
 
 pthread_t gpiothread_id;
 int gpiothread_started = 0;
@@ -730,6 +731,70 @@ void mcu_check(MQTTClient *c)
 	mcu_nextcheck = current_timestamp() + 2;
 }
 
+// PIR output of the light card: GPIO1_5 (gpio13), an input of the camera.
+#define PIR_GPIO_DIRECTION "/sys/class/gpio/gpio13/direction"
+#define PIR_GPIO_EDGE      "/sys/class/gpio/gpio13/edge"
+#define PIR_PINMUX_ADDR    0x120c0014
+#define PIR_PINMUX_VALUE   0x1e02
+#define PIR_CHECK_PERIOD   60
+
+static double pir_nextcheck = 0;
+
+// first word of a sysfs file, 0 on success
+static int sysfs_read(const char *path, char *buf, size_t len)
+{
+	int fd = open(path, O_RDONLY);
+	if (fd < 0)
+		return -1;
+	ssize_t n = read(fd, buf, len - 1);
+	close(fd);
+	if (n <= 0)
+		return -1;
+	buf[n] = '\0';
+	buf[strcspn(buf, " \n")] = '\0';
+	return 0;
+}
+
+static int sysfs_write(const char *path, const char *value)
+{
+	int fd = open(path, O_WRONLY);
+	if (fd < 0)
+		return -1;
+	ssize_t n = write(fd, value, strlen(value));
+	close(fd);
+	return n == (ssize_t)strlen(value) ? 0 : -1;
+}
+
+// Check that the PIR pin is still configured as lightcam left it: if the camera
+// drives it, the detection cannot be read. Run at start and every minute. Every
+// correction goes to the system log (logread), to find out when it happens.
+static void pir_gpio_check(void)
+{
+	char dir[8], edge[8];
+	uint32_t mux = 0;
+
+	pir_nextcheck = current_timestamp() + PIR_CHECK_PERIOD;
+
+	if (pmux_get_cmd(PIR_PINMUX_ADDR, &mux) && mux != PIR_PINMUX_VALUE)
+	{
+		syslog(LOG_WARNING, "PIR pin mux was 0x%x, set back to 0x%x", mux, PIR_PINMUX_VALUE);
+		mux = PIR_PINMUX_VALUE;
+		pmux_set_cmd(PIR_PINMUX_ADDR, &mux);
+	}
+
+	if (sysfs_read(PIR_GPIO_DIRECTION, dir, sizeof(dir)) == 0 && strcmp(dir, "in") != 0)
+	{
+		int rc = sysfs_write(PIR_GPIO_DIRECTION, "in");
+		syslog(LOG_WARNING, "PIR gpio13 was '%s', set back to input: %s", dir, rc ? "failed" : "ok");
+	}
+
+	if (sysfs_read(PIR_GPIO_EDGE, edge, sizeof(edge)) == 0 && strcmp(edge, "both") != 0)
+	{
+		int rc = sysfs_write(PIR_GPIO_EDGE, "both");
+		syslog(LOG_WARNING, "PIR gpio13 edge was '%s', set back to both: %s", edge, rc ? "failed" : "ok");
+	}
+}
+
 void ActiveGPIO(char *strGpio, uint32_t addr, uint32_t value)
 {
 	
@@ -779,6 +844,7 @@ int inithardware()
 	printf("alarm gpio configuration...");
 	gpio_set_direction("1_5", &value);
 	gpio_config_interrupt("1_5");
+	pir_gpio_check();
 	printf("done\n");
 
 	// set tty
@@ -1425,6 +1491,7 @@ int main(int argc, char *argv[]) {
 	setvbuf(stdout, NULL, _IOLBF, 0);
 
 	printf("LightCam " LIGHTCAM_VERSION " - Light Extension Card, Status Led and configuration\n");
+	openlog("lightcam", LOG_PID, LOG_DAEMON);
 	
 	// read config;
 	printf("Loading config file %s\n", lightcamconfigfile);
@@ -1556,6 +1623,9 @@ int main(int argc, char *argv[]) {
 
 		if (current_timestamp() >= mcu_nextcheck)
 			mcu_check(&c);
+
+		if (current_timestamp() >= pir_nextcheck)
+			pir_gpio_check();
 	}
 
 
